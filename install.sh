@@ -2,11 +2,14 @@
 set -euo pipefail
 
 BIN_NAME="vdroid-scripter"
+MCP_BIN_NAME="vdroid-mcp"
 PREFIX="${PREFIX:-/usr/local}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$REPO_ROOT/server"
+MCP_DIR="$REPO_ROOT/mcp_server"
 DEPS_DIR="${VDROID_DEPS:-$REPO_ROOT/build/deps}"
 BUILD_OUTPUT=""
+MCP_BUILD_OUTPUT=""
 
 OPENCV_VERSION="4.14.0"
 OPENCV_MODULES="core,imgproc,imgcodecs,highgui,videoio,features2d,calib3d,objdetect,photo,video,dnn,flann"
@@ -26,7 +29,9 @@ main() {
   build_leptonica
   build_tesseract
   build_server
-  install_binary
+  build_mcp
+  install_binary "$BUILD_OUTPUT" "$BIN_NAME"
+  install_binary "$MCP_BUILD_OUTPUT" "$MCP_BIN_NAME"
   install_tessdata
   print_summary
 }
@@ -301,9 +306,18 @@ build_server() {
   (cd "$SERVER_DIR" && go mod download && CGO_ENABLED=1 go build -a -o "$BUILD_OUTPUT" ./cmd)
 }
 
+build_mcp() {
+  log "Building $MCP_BIN_NAME"
+  local tmpdir
+  tmpdir="$(mktemp -d)"
+  MCP_BUILD_OUTPUT="$tmpdir/$MCP_BIN_NAME"
+  (cd "$MCP_DIR" && go mod download && go build -o "$MCP_BUILD_OUTPUT" .)
+}
+
 install_binary() {
+  local output="$1" name="$2"
   local bindir="$PREFIX/bin"
-  local dest="$bindir/$BIN_NAME"
+  local dest="$bindir/$name"
   local sudo_cmd=""
   mkdir -p "$bindir" 2>/dev/null || true
   if [ ! -w "$bindir" ]; then
@@ -311,8 +325,8 @@ install_binary() {
   fi
   log "Installing to $dest"
   $sudo_cmd mkdir -p "$bindir"
-  $sudo_cmd install -m 0755 "$BUILD_OUTPUT" "$dest"
-  rm -rf "$(dirname "$BUILD_OUTPUT")"
+  $sudo_cmd install -m 0755 "$output" "$dest"
+  rm -rf "$(dirname "$output")"
 }
 
 install_tessdata() {
@@ -337,7 +351,7 @@ install_tessdata() {
 
 print_summary() {
   printf '\n'
-  log "Done. Installed $BIN_NAME to $PREFIX/bin"
+  log "Done. Installed $BIN_NAME and $MCP_BIN_NAME to $PREFIX/bin"
   case ":$PATH:" in
     *":$PREFIX/bin:"*)
       printf 'Connect a device (adb devices), then run: %s\n' "$BIN_NAME"
