@@ -94,7 +94,11 @@ func stepEvent(event string) string {
 func formatChain(landmarks []landmarkInput) string {
 	parts := make([]string, 0, len(landmarks))
 	for _, landmark := range landmarks {
-		part := fmt.Sprintf("%s %q", landmark.Type, landmark.Value)
+		value := landmark.Value
+		if landmark.Type == pointLandmark {
+			value = screenPoint(value)
+		}
+		part := fmt.Sprintf("%s %q", landmark.Type, value)
 		if landmark.Locale != "" {
 			part += " " + landmark.Locale
 		}
@@ -111,7 +115,12 @@ func (s *Server) handleSaveRoute(
 	if in.Name == "" || len(in.Steps) == 0 {
 		return nil, nil, fmt.Errorf("name and steps are required")
 	}
-	err := s.api.saveRoute(&in)
+	steps, err := frameSteps(in.Steps)
+	if err != nil {
+		return nil, nil, err
+	}
+	route := saveRouteInput{Name: in.Name, Steps: steps}
+	err = s.api.saveRoute(&route)
 	if err != nil {
 		return nil, nil, err
 	}

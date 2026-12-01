@@ -71,10 +71,10 @@ func (s *Server) handleSaveImage(
 		return nil, nil, fmt.Errorf("rectangle must have right > left and bottom > top")
 	}
 	rectangle := saveImageRectangle{
-		LeftX:   in.Left,
-		RightX:  in.Right,
-		TopY:    in.Top,
-		BottomY: in.Bottom,
+		LeftX:   frameCoord(in.Left),
+		RightX:  frameCoord(in.Right),
+		TopY:    frameCoord(in.Top),
+		BottomY: frameCoord(in.Bottom),
 		Label:   in.Name,
 	}
 	name, err := s.api.saveImage(in.Serial, rectangle, in.DeviceSpecific)

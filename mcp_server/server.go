@@ -14,14 +14,20 @@ const (
 	pollInterval  = 500 * time.Millisecond
 	toolWaitSec   = 50
 
-	defaultTimeoutMs = 5000
-	defaultDelayMs   = 1000
-	firstStepDelayMs = 0
+	defaultTimeoutMs   = 5000
+	defaultDelayMs     = 1000
+	firstStepDelayMs   = 0
+	typeTextMinDelayMs = 1000
 
 	scanMinConfidence = 40
 
 	routeArgPlaceholder = "%s"
 	textLandmark        = "text"
+	pointLandmark       = "point"
+
+	tapEvent      = "tap"
+	longTapEvent  = "long_tap"
+	typeTextEvent = "type_text"
 )
 
 // Server ...
@@ -80,8 +86,8 @@ func (s *Server) registerTools() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "capture",
-		Description: "The current frame as a JPEG (about 1500 tokens). Vision only, and " +
-			"only for a target the scan could not name.",
+		Description: "The current screen as a half-size JPEG (about 900 tokens). Vision only, and " +
+			"only after a scan of this screen could not name the target.",
 	}, s.handleCapture)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{

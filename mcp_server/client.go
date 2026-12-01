@@ -402,15 +402,22 @@ func fillStepDefaults(steps []stepInput) {
 		if step.Timeout == nil {
 			step.Timeout = intPtr(defaultTimeoutMs)
 		}
-		if step.Delay != nil {
-			continue
-		}
-		if index == 0 {
-			step.Delay = intPtr(firstStepDelayMs)
-			continue
-		}
-		step.Delay = intPtr(defaultDelayMs)
+		step.Delay = stepDelay(step, index)
 	}
+}
+
+func stepDelay(step *stepInput, index int) *int {
+	delay := defaultDelayMs
+	if index == 0 {
+		delay = firstStepDelayMs
+	}
+	if step.Delay != nil {
+		delay = *step.Delay
+	}
+	if step.Event == typeTextEvent && delay < typeTextMinDelayMs {
+		delay = typeTextMinDelayMs
+	}
+	return &delay
 }
 
 func intPtr(value int) *int {

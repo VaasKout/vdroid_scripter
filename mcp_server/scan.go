@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image/jpeg"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,7 +49,9 @@ func formatLandmarks(landmarks []scanLandmark, requestedLocale string) string {
 		fmt.Fprintf(
 			&lines,
 			"\n%s %d,%d,%d,%d %s",
-			landmark.Type, rect.LeftX, rect.TopY, rect.RightX, rect.BottomY, landmark.Value,
+			landmark.Type,
+			screenCoord(rect.LeftX), screenCoord(rect.TopY), screenCoord(rect.RightX), screenCoord(rect.BottomY),
+			landmark.Value,
 		)
 	}
 	return lines.String()
@@ -104,15 +104,15 @@ func (s *Server) handleCapture(
 	if in.Serial == "" {
 		return nil, nil, fmt.Errorf("serial is required")
 	}
-	data, err := s.api.capture(in.Serial)
+	frame, err := s.api.capture(in.Serial)
 	if err != nil {
 		return nil, nil, err
 	}
-	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	data, size, err := shrinkCapture(frame)
 	if err != nil {
 		return nil, nil, err
 	}
-	var text = fmt.Sprintf("frame %dx%d pixels, same coordinates as scan", config.Width, config.Height)
+	var text = fmt.Sprintf("screen %dx%d pixels, same coordinates as scan", size.X, size.Y)
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
 			&mcp.TextContent{Text: text},

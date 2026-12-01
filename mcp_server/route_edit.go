@@ -29,6 +29,11 @@ func (s *Server) handleEditRoute(
 	if in.Delete == in.hasChanges() {
 		return nil, nil, fmt.Errorf("send either delete or new timeout, delay or landmarks")
 	}
+	landmarks, err := frameLandmarks(in.Landmarks)
+	if err != nil {
+		return nil, nil, err
+	}
+	in.Landmarks = landmarks
 
 	route, err := s.api.getRoute(in.Name)
 	if err != nil {
