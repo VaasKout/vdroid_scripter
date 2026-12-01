@@ -6,17 +6,21 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 )
 
 const (
-	AdbStateDevice      = "device"
-	trackDevicesCommand = "adb track-devices -l"
-	adbBlockHeaderSize  = 4
-	modelAttribute      = "model:"
-	deviceAttribute     = "device:"
+	AdbStateDevice         = "device"
+	trackDevicesCommand    = "adb track-devices -l"
+	adbBlockHeaderSize     = 4
+	modelAttribute         = "model:"
+	deviceAttribute        = "device:"
+	linuxOS                = "linux"
+	parentDeathSignalField = "Pdeathsig"
 )
 
 var adbEntryAttributes = []string{"usb:", "product:", modelAttribute, deviceAttribute, "transport_id:"}
@@ -32,7 +36,7 @@ func (c *cmdImpl) TrackDevices() (<-chan []AdbEntry, error) {
 	_ = exec.Command("adb", "start-server").Run()
 	cmdExec := exec.Command("adb", "track-devices", "-l")
 	cmdExec.Stderr = os.Stderr
-	cmdExec.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	cmdExec.SysProcAttr = trackerSysProcAttr()
 	stdout, err := cmdExec.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -45,6 +49,17 @@ func (c *cmdImpl) TrackDevices() (<-chan []AdbEntry, error) {
 	entries := make(chan []AdbEntry)
 	go readAdbEntries(cmdExec, stdout, entries)
 	return entries, nil
+}
+
+func trackerSysProcAttr() *syscall.SysProcAttr {
+	if runtime.GOOS != linuxOS {
+		return nil
+	}
+	attr := &syscall.SysProcAttr{}
+	field := reflect.ValueOf(attr).Elem().FieldByName(parentDeathSignalField)
+	signal := reflect.ValueOf(syscall.SIGTERM)
+	field.Set(signal)
+	return attr
 }
 
 func readAdbEntries(cmdExec *exec.Cmd, stdout io.Reader, entries chan<- []AdbEntry) {
