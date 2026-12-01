@@ -100,9 +100,9 @@ From the project root, run:
 ./install.sh
 ```
 
-The script installs the build toolchain and ADB (Go, ADB, pkg-config, CMake, Ninja, NASM and a C++ compiler), builds OpenCV, FFmpeg, Leptonica and Tesseract from pinned source releases as static libraries into `build/deps`, builds the server against them, and installs the `vdroid-scripter` binary to `/usr/local/bin`. The library builds run once (ten to fifteen minutes on a modern machine) and are reused by later runs. Supported out of the box: macOS (Homebrew), Arch, Debian/Ubuntu, and Fedora. On another distribution install the toolchain yourself and run `VDROID_SKIP_PACKAGES=1 ./install.sh`.
+The script installs the build toolchain and ADB (Go, ADB, pkg-config, CMake, Ninja, NASM and a C++ compiler), builds OpenCV, FFmpeg, Leptonica and Tesseract from pinned source releases as static libraries into `build/deps`, builds the server against them, builds the MCP server, and installs the `vdroid-scripter` and `vdroid-mcp` binaries to `/usr/local/bin`. The library builds run once (ten to fifteen minutes on a modern machine) and are reused by later runs. Supported out of the box: macOS (Homebrew), Arch, Debian/Ubuntu, and Fedora. On another distribution install the toolchain yourself and run `VDROID_SKIP_PACKAGES=1 ./install.sh`.
 
-By default the binary goes to `/usr/local/bin`, and the script uses `sudo` only if that directory is not writable. Set `PREFIX` to install somewhere else. The binary is placed in `$PREFIX/bin`:
+By default the binaries go to `/usr/local/bin`, and the script uses `sudo` only if that directory is not writable. Set `PREFIX` to install somewhere else. The binaries are placed in `$PREFIX/bin`:
 
 ```bash
 PREFIX="$HOME/.local" ./install.sh
@@ -214,16 +214,16 @@ ifconfig    # macOS, look for "inet 192.168.x.x" on en0
 
 ## MCP server
 
-`mcp_server/` is its own Go module. It needs only Go, none of the CV native libraries:
+`mcp_server/` is its own Go module. It needs only Go, none of the CV native libraries. `install.sh` builds it and installs it as `vdroid-mcp` next to the server in `$PREFIX/bin`. To build it alone:
 
 ```bash
 cd mcp_server && go build -o vdroid-mcp .
 ```
 
-The `-o` flag is required. Without it the default output name collides with the `mcp_server` directory. Register the binary with your MCP client, for example with Claude Code:
+The `-o` flag is required. Without it the default output name collides with the `mcp_server` directory. Register the binary with your MCP client, for example with Claude Code. Give the full path instead when you built it yourself:
 
 ```bash
-claude mcp add vdroid -- <path>/vdroid-mcp
+claude mcp add vdroid -- vdroid-mcp
 ```
 
 | Variable | Default | Meaning |
