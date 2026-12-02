@@ -10,7 +10,7 @@ import (
 )
 
 type waitInput struct {
-	Serial         string `json:"serial" jsonschema:"device serial"`
+	Serial         string `json:"serial,omitempty" jsonschema:"device serial"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty" jsonschema:"max seconds, default 50"`
 }
 
@@ -19,10 +19,11 @@ func (s *Server) handleCloseSession(
 	req *mcp.CallToolRequest,
 	in serialInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" {
-		return nil, nil, fmt.Errorf("serial is required")
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
 	}
-	err := s.api.closeSession(in.Serial)
+	err = s.api.closeSession(serial)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -34,10 +35,11 @@ func (s *Server) handleGetSessionStatus(
 	req *mcp.CallToolRequest,
 	in serialInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" {
-		return nil, nil, fmt.Errorf("serial is required")
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
 	}
-	status, err := s.api.getSessionStatus(in.Serial)
+	status, err := s.api.getSessionStatus(serial)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -49,8 +51,9 @@ func (s *Server) handleWaitForSession(
 	req *mcp.CallToolRequest,
 	in waitInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" {
-		return nil, nil, fmt.Errorf("serial is required")
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var timeoutSec = in.TimeoutSeconds
@@ -59,10 +62,10 @@ func (s *Server) handleWaitForSession(
 	}
 	var wait = time.Duration(timeoutSec) * time.Second
 
-	if recording, ok := s.recordings.get(in.Serial); ok {
-		return s.finishRecording(ctx, in.Serial, recording, wait)
+	if recording, ok := s.recordings.get(serial); ok {
+		return s.finishRecording(ctx, serial, recording, wait)
 	}
-	status, finished, err := s.waitUntilNotRunning(ctx, in.Serial, wait)
+	status, finished, err := s.waitUntilNotRunning(ctx, serial, wait)
 	if err != nil {
 		return nil, nil, err
 	}

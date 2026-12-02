@@ -47,6 +47,28 @@ func (s *Server) handleListDevices(
 	return textResult(formatDevices(devices)), nil, nil
 }
 
+func (s *Server) resolveSerial(serial string) (string, error) {
+	if serial != "" {
+		return serial, nil
+	}
+	devices, err := s.api.getDevices()
+	if err != nil {
+		return "", err
+	}
+	if len(devices) == 0 {
+		return "", fmt.Errorf("no devices connected")
+	}
+	if len(devices) == 1 {
+		return devices[0].Serial, nil
+	}
+	serials := make([]string, 0, len(devices))
+	for _, device := range devices {
+		serials = append(serials, device.Serial)
+	}
+	listed := strings.Join(serials, ", ")
+	return "", fmt.Errorf("%d devices connected, pass serial: %s", len(devices), listed)
+}
+
 func formatDevices(devices []deviceInfo) string {
 	if len(devices) == 0 {
 		return "no devices connected"

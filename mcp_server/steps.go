@@ -22,8 +22,9 @@ type stepInput struct {
 }
 
 type queueStepsInput struct {
-	Serial string      `json:"serial" jsonschema:"device serial"`
+	Serial string      `json:"serial,omitempty" jsonschema:"device serial"`
 	Steps  []stepInput `json:"steps" jsonschema:"in execution order"`
+	Look   string      `json:"look,omitempty" jsonschema:"scan or capture: also return the screen the batch ended on"`
 }
 
 func (s *Server) handleQueueSteps(
@@ -31,8 +32,12 @@ func (s *Server) handleQueueSteps(
 	req *mcp.CallToolRequest,
 	in queueStepsInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" || len(in.Steps) == 0 {
-		return nil, nil, fmt.Errorf("serial and steps are required")
+	if len(in.Steps) == 0 {
+		return nil, nil, fmt.Errorf("steps are required")
+	}
+	err := validLook(in.Look)
+	if err != nil {
+		return nil, nil, err
 	}
 	for index, step := range in.Steps {
 		if step.Event == "" && len(step.Landmarks) == 0 {
@@ -46,21 +51,29 @@ func (s *Server) handleQueueSteps(
 		}
 	}
 
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
+	}
 	steps, err := frameSteps(in.Steps)
 	if err != nil {
 		return nil, nil, err
 	}
-	err = s.api.queueSteps(in.Serial, steps)
+	err = s.api.queueSteps(serial, steps)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	status, finished, err := s.waitUntilNotRunning(ctx, in.Serial, toolWaitSec*time.Second)
+	status, finished, err := s.waitUntilNotRunning(ctx, serial, toolWaitSec*time.Second)
 	if err != nil {
 		return nil, nil, err
 	}
-	var outcome = batchOutcome(fmt.Sprintf("queued %d steps", len(in.Steps)), status, finished)
-	return textResult(outcome), nil, nil
+	prefix := fmt.Sprintf("queued %d steps", len(in.Steps))
+	outcome := batchOutcome(prefix, status, finished)
+	run := batchRun{status: status, finished: finished}
+	chains := stepChains(in.Steps)
+	look := lookFor(serial, in.Look, chains)
+	return s.batchResult(ctx, outcome, run, look), nil, nil
 }
 
 func misplacedPoint(step stepInput) bool {

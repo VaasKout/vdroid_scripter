@@ -16,6 +16,7 @@ const (
 
 	defaultTimeoutMs   = 5000
 	defaultDelayMs     = 1000
+	locatedDelayMs     = 500
 	firstStepDelayMs   = 0
 	typeTextMinDelayMs = 1000
 
@@ -23,6 +24,7 @@ const (
 
 	routeArgPlaceholder = "%s"
 	textLandmark        = "text"
+	imageLandmark       = "image"
 	pointLandmark       = "point"
 
 	tapEvent      = "tap"
@@ -58,18 +60,20 @@ func (s *Server) Run(ctx context.Context) error {
 type emptyInput struct{}
 
 type serialInput struct {
-	Serial string `json:"serial" jsonschema:"device serial"`
+	Serial string `json:"serial,omitempty" jsonschema:"device serial"`
 }
 
 func (s *Server) registerTools() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "ping",
-		Description: "Check that the vdroid server is reachable, starting it when needed (up to 15 s).",
+		Name: "ping",
+		Description: "Check that the vdroid server is reachable, starting it when needed (up to 15 s). " +
+			"Never needed before other tools: each starts the server itself.",
 	}, s.handlePing)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "list_devices",
-		Description: "List connected Android devices with their serials.",
+		Name: "list_devices",
+		Description: "List connected Android devices with their serials. Not needed with one " +
+			"device: every serial may then be omitted.",
 	}, s.handleListDevices)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -104,8 +108,9 @@ func (s *Server) registerTools() {
 	}, s.handleQueueSteps)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "close_session",
-		Description: "Close the device session when the flow is finished.",
+		Name: "close_session",
+		Description: "Close the device session. Only on the user's ask or to wake a " +
+			"screen that is off; sessions stay open between tasks.",
 	}, s.handleCloseSession)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{

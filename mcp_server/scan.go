@@ -11,7 +11,7 @@ import (
 const captureMimeType = "image/jpeg"
 
 type scanInput struct {
-	Serial string   `json:"serial" jsonschema:"device serial"`
+	Serial string   `json:"serial,omitempty" jsonschema:"device serial"`
 	Images []string `json:"images,omitempty" jsonschema:"library image names to look for"`
 	Locale string   `json:"locale,omitempty" jsonschema:"Tesseract code for the OCR, default eng"`
 }
@@ -21,10 +21,11 @@ func (s *Server) handleScan(
 	req *mcp.CallToolRequest,
 	in scanInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" {
-		return nil, nil, fmt.Errorf("serial is required")
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
 	}
-	landmarks, err := s.api.scan(in.Serial, in.Images, in.Locale)
+	landmarks, err := s.api.scan(serial, in.Images, in.Locale)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -101,22 +102,30 @@ func (s *Server) handleCapture(
 	req *mcp.CallToolRequest,
 	in serialInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" {
-		return nil, nil, fmt.Errorf("serial is required")
-	}
-	frame, err := s.api.capture(in.Serial)
+	serial, err := s.resolveSerial(in.Serial)
 	if err != nil {
 		return nil, nil, err
+	}
+	content, err := s.captureContent(serial)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: content}, nil, nil
+}
+
+func (s *Server) captureContent(serial string) ([]mcp.Content, error) {
+	frame, err := s.api.capture(serial)
+	if err != nil {
+		return nil, err
 	}
 	data, size, err := shrinkCapture(frame)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var text = fmt.Sprintf("screen %dx%d pixels, same coordinates as scan", size.X, size.Y)
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: text},
-			&mcp.ImageContent{Data: data, MIMEType: captureMimeType},
-		},
-	}, nil, nil
+	text := fmt.Sprintf("screen %dx%d pixels, same coordinates as scan", size.X, size.Y)
+	content := []mcp.Content{
+		&mcp.TextContent{Text: text},
+		&mcp.ImageContent{Data: data, MIMEType: captureMimeType},
+	}
+	return content, nil
 }

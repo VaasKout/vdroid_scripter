@@ -402,15 +402,13 @@ func fillStepDefaults(steps []stepInput) {
 		if step.Timeout == nil {
 			step.Timeout = intPtr(defaultTimeoutMs)
 		}
-		step.Delay = stepDelay(step, index)
+		step.Delay = stepDelay(steps, index)
 	}
 }
 
-func stepDelay(step *stepInput, index int) *int {
-	delay := defaultDelayMs
-	if index == 0 {
-		delay = firstStepDelayMs
-	}
+func stepDelay(steps []stepInput, index int) *int {
+	step := steps[index]
+	delay := defaultDelay(steps, index)
 	if step.Delay != nil {
 		delay = *step.Delay
 	}
@@ -418,6 +416,29 @@ func stepDelay(step *stepInput, index int) *int {
 		delay = typeTextMinDelayMs
 	}
 	return &delay
+}
+
+func defaultDelay(steps []stepInput, index int) int {
+	if index == 0 {
+		return firstStepDelayMs
+	}
+	if steps[index].locatesTarget() && !steps[index-1].leavesContentMoving() {
+		return locatedDelayMs
+	}
+	return defaultDelayMs
+}
+
+func (s stepInput) locatesTarget() bool {
+	if s.Event == typeTextEvent || len(s.Landmarks) == 0 {
+		return false
+	}
+	last := s.Landmarks[len(s.Landmarks)-1]
+	return last.Type != pointLandmark
+}
+
+func (s stepInput) leavesContentMoving() bool {
+	still := s.Event == tapEvent || s.Event == longTapEvent || s.Event == typeTextEvent || s.Event == ""
+	return !still
 }
 
 func intPtr(value int) *int {

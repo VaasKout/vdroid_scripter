@@ -10,11 +10,11 @@ import (
 )
 
 type getLibraryInput struct {
-	Serial string `json:"serial,omitempty" jsonschema:"device serial: lists the common items and this device's variants, hiding other devices' variants"`
+	Serial string `json:"serial,omitempty" jsonschema:"device serial"`
 }
 
 type saveImageInput struct {
-	Serial         string `json:"serial" jsonschema:"device serial"`
+	Serial         string `json:"serial,omitempty" jsonschema:"device serial"`
 	Name           string `json:"name" jsonschema:"<app>_<screen>_<what>[_variant]"`
 	Left           int    `json:"left" jsonschema:"edges in capture pixels"`
 	Top            int    `json:"top"`
@@ -41,13 +41,17 @@ func (s *Server) handleGetLibrary(
 	if err != nil {
 		return nil, nil, err
 	}
+	devices, err := s.api.getDevices()
+	if err != nil {
+		return nil, nil, err
+	}
+	serial := in.Serial
+	if serial == "" && len(devices) == 1 {
+		serial = devices[0].Serial
+	}
 	scope := libraryScope{}
-	if in.Serial != "" {
-		devices, err := s.api.getDevices()
-		if err != nil {
-			return nil, nil, err
-		}
-		scope = scopeFor(devices, in.Serial)
+	if serial != "" {
+		scope = scopeFor(devices, serial)
 	}
 	return textResult(formatLibrary(library, scope)), nil, nil
 }
@@ -64,8 +68,8 @@ func (s *Server) handleSaveImage(
 	req *mcp.CallToolRequest,
 	in saveImageInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" || in.Name == "" {
-		return nil, nil, fmt.Errorf("serial and name are required")
+	if in.Name == "" {
+		return nil, nil, fmt.Errorf("name is required")
 	}
 	if in.Right <= in.Left || in.Bottom <= in.Top {
 		return nil, nil, fmt.Errorf("rectangle must have right > left and bottom > top")
@@ -77,7 +81,11 @@ func (s *Server) handleSaveImage(
 		BottomY: frameCoord(in.Bottom),
 		Label:   in.Name,
 	}
-	name, err := s.api.saveImage(in.Serial, rectangle, in.DeviceSpecific)
+	serial, err := s.resolveSerial(in.Serial)
+	if err != nil {
+		return nil, nil, err
+	}
+	name, err := s.api.saveImage(serial, rectangle, in.DeviceSpecific)
 	if err != nil {
 		return nil, nil, err
 	}

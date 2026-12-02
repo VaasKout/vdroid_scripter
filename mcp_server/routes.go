@@ -19,12 +19,13 @@ type routeNameInput struct {
 }
 
 type runRouteInput struct {
-	Serial     string   `json:"serial" jsonschema:"device serial"`
+	Serial     string   `json:"serial,omitempty" jsonschema:"device serial"`
 	Name       string   `json:"name" jsonschema:"route name"`
 	StartID    int      `json:"start_id,omitempty" jsonschema:"first step id to run; omit to start at step 1"`
 	EndID      int      `json:"end_id,omitempty" jsonschema:"last step id to run; omit to run to the end"`
 	Args       []string `json:"args,omitempty" jsonschema:"one value per %s of the route, in step order"`
 	ArgsLocale string   `json:"args_locale,omitempty" jsonschema:"Tesseract code of the args' language, default eng"`
+	Look       string   `json:"look,omitempty" jsonschema:"scan or capture, as in queue_steps"`
 }
 
 func (s *Server) handleGetRoutes(
@@ -147,16 +148,32 @@ func (s *Server) handleRunRoute(
 	req *mcp.CallToolRequest,
 	in runRouteInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" || in.Name == "" {
-		return nil, nil, fmt.Errorf("serial and name are required")
+	if in.Name == "" {
+		return nil, nil, fmt.Errorf("name is required")
 	}
-	err := s.api.runRoute(in)
+	err := validLook(in.Look)
 	if err != nil {
 		return nil, nil, err
 	}
-	status, finished, err := s.waitUntilNotRunning(ctx, in.Serial, toolWaitSec*time.Second)
+	serial, err := s.resolveSerial(in.Serial)
 	if err != nil {
 		return nil, nil, err
 	}
-	return textResult(batchOutcome("route "+in.Name, status, finished)), nil, nil
+	in.Serial = serial
+	err = s.api.runRoute(in)
+	if err != nil {
+		return nil, nil, err
+	}
+	status, finished, err := s.waitUntilNotRunning(ctx, serial, toolWaitSec*time.Second)
+	if err != nil {
+		return nil, nil, err
+	}
+	prefix := "route " + in.Name
+	outcome := batchOutcome(prefix, status, finished)
+	run := batchRun{status: status, finished: finished}
+	if !run.looks(in.Look) {
+		return textResult(outcome), nil, nil
+	}
+	look := s.routeLook(in)
+	return s.batchResult(ctx, outcome, run, look), nil, nil
 }

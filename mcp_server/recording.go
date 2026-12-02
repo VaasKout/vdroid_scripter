@@ -10,7 +10,7 @@ import (
 )
 
 type recordActionInput struct {
-	Serial         string `json:"serial" jsonschema:"device serial"`
+	Serial         string `json:"serial,omitempty" jsonschema:"device serial"`
 	Name           string `json:"name" jsonschema:"<app>_<screen>_<what>[_variant]"`
 	Timeout        int    `json:"timeout,omitempty" jsonschema:"ms without a touch or key press that ends the recording, default 5000"`
 	DeviceSpecific bool   `json:"device_specific,omitempty" jsonschema:"true only when the user wants the action for this device alone; the server appends _<model_os> to name"`
@@ -21,19 +21,23 @@ func (s *Server) handleRecordAction(
 	req *mcp.CallToolRequest,
 	in recordActionInput,
 ) (*mcp.CallToolResult, any, error) {
-	if in.Serial == "" || in.Name == "" {
-		return nil, nil, fmt.Errorf("serial and name are required")
+	if in.Name == "" {
+		return nil, nil, fmt.Errorf("name is required")
 	}
-	name, err := s.libraryName(in.Serial, in.Name, in.DeviceSpecific)
+	serial, err := s.resolveSerial(in.Serial)
 	if err != nil {
 		return nil, nil, err
 	}
-	recording, err := s.recordings.start(in.Serial, name)
+	name, err := s.libraryName(serial, in.Name, in.DeviceSpecific)
 	if err != nil {
 		return nil, nil, err
 	}
-	go s.runRecording(in.Serial, name, in.Timeout, recording.done)
-	return s.finishRecording(ctx, in.Serial, recording, toolWaitSec*time.Second)
+	recording, err := s.recordings.start(serial, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	go s.runRecording(serial, name, in.Timeout, recording.done)
+	return s.finishRecording(ctx, serial, recording, toolWaitSec*time.Second)
 }
 
 func (s *Server) finishRecording(
