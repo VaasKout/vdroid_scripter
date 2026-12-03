@@ -10,12 +10,11 @@ import (
 )
 
 const (
-	scanLook     = "scan"
-	captureLook  = "capture"
+	lookScan     = "scan"
+	lookCapture  = "capture"
+	lookSettle   = 500 * time.Millisecond
 	idleStatus   = "idle"
 	closedStatus = "closed"
-	lookSettle   = time.Second
-	noLookFormat = "%s\nno look at the screen: %v"
 )
 
 type batchRun struct {
@@ -23,36 +22,54 @@ type batchRun struct {
 	finished bool
 }
 
-type batchLook struct {
-	serial string
-	kind   string
-	images []string
-	locale string
-}
-
-func validLook(kind string) error {
-	switch kind {
-	case "", scanLook, captureLook:
-		return nil
-	}
-	return fmt.Errorf("look is %s or %s, not %q", scanLook, captureLook, kind)
+func (r batchRun) succeeded() bool {
+	return r.finished && r.status == idleStatus
 }
 
 func (r batchRun) failed() bool {
 	return r.finished && r.status != idleStatus && r.status != closedStatus
 }
 
-func (r batchRun) looks(kind string) bool {
+func (r batchRun) looks(mode string) bool {
 	if r.failed() {
 		return true
 	}
-	return r.finished && r.status == idleStatus && kind != ""
+	return r.succeeded() && mode != ""
+}
+
+type screenLook struct {
+	serial string
+	mode   string
+	images []string
+	locale string
+}
+
+func (f features) validLook(mode string) error {
+	if mode == "" || mode == lookCapture {
+		return nil
+	}
+	if !f.Scan {
+		return fmt.Errorf("look is %s, got %q", lookCapture, mode)
+	}
+	if mode == lookScan {
+		return nil
+	}
+	return fmt.Errorf("look is %s or %s, got %q", lookScan, lookCapture, mode)
+}
+
+func lookFor(serial string, mode string, chains [][]landmarkInput) screenLook {
+	return screenLook{
+		serial: serial,
+		mode:   mode,
+		images: chainImages(chains),
+		locale: chainLocale(chains),
+	}
 }
 
 func stepChains(steps []stepInput) [][]landmarkInput {
 	chains := make([][]landmarkInput, 0, len(steps))
 	for _, step := range steps {
-		if step.Event == typeTextEvent || len(step.Landmarks) == 0 {
+		if step.Event == typeTextEvent {
 			continue
 		}
 		chains = append(chains, step.Landmarks)
@@ -60,85 +77,113 @@ func stepChains(steps []stepInput) [][]landmarkInput {
 	return chains
 }
 
-func lookFor(serial string, kind string, chains [][]landmarkInput) batchLook {
-	look := batchLook{serial: serial, kind: kind}
-	for _, chain := range chains {
-		for _, landmark := range chain {
-			look.add(landmark)
-		}
-	}
-	return look
-}
-
-func (l *batchLook) add(landmark landmarkInput) {
-	switch {
-	case landmark.Type == imageLandmark && !slices.Contains(l.images, landmark.Value):
-		l.images = append(l.images, landmark.Value)
-	case landmark.Type == textLandmark && l.locale == "":
-		l.locale = landmark.Locale
-	}
-}
-
-func (s *Server) routeLook(in runRouteInput) batchLook {
-	look := batchLook{serial: in.Serial, kind: in.Look}
-	route, err := s.api.getRoute(in.Name)
-	if err == nil {
-		look = lookFor(in.Serial, in.Look, stepChains(routeSlice(route, in)))
-	}
-	if look.locale == "" {
-		look.locale = in.ArgsLocale
-	}
-	return look
-}
-
-func routeSlice(route routeResponse, in runRouteInput) []stepInput {
-	start := max(in.StartID, 1)
-	toEnd := in.EndID < start
-	steps := make([]stepInput, 0, len(route.Steps))
-	for _, step := range route.Steps {
-		pastEnd := !toEnd && step.ID > in.EndID
-		if step.ID < start || pastEnd {
+func routeChains(steps []routeStep) [][]landmarkInput {
+	chains := make([][]landmarkInput, 0, len(steps))
+	for _, step := range steps {
+		if step.Event == typeTextEvent {
 			continue
 		}
-		steps = append(steps, step.toInput())
+		chains = append(chains, step.Landmarks)
 	}
-	return steps
+	return chains
+}
+
+func chainImages(chains [][]landmarkInput) []string {
+	images := []string{}
+	for _, chain := range chains {
+		for _, landmark := range chain {
+			if landmark.Type != imageLandmark || slices.Contains(images, landmark.Value) {
+				continue
+			}
+			images = append(images, landmark.Value)
+		}
+	}
+	return images
+}
+
+func chainLocale(chains [][]landmarkInput) string {
+	locale := ""
+	for _, chain := range chains {
+		for _, landmark := range chain {
+			if landmark.Type == textLandmark && landmark.Locale != "" {
+				locale = landmark.Locale
+			}
+		}
+	}
+	return locale
 }
 
 func (s *Server) batchResult(
 	ctx context.Context,
 	outcome string,
 	run batchRun,
-	look batchLook,
+	look screenLook,
 ) *mcp.CallToolResult {
-	if !run.looks(look.kind) {
+	if !run.looks(look.mode) {
 		return textResult(outcome)
 	}
-	if run.failed() {
-		return s.scanResult(outcome, look)
+	if run.succeeded() {
+		err := sleepCtx(ctx, lookSettle)
+		if err != nil {
+			return textResult(outcome)
+		}
 	}
-	if sleepCtx(ctx, lookSettle) != nil {
-		return textResult(outcome)
+	text := outcome
+	if s.scansAfter(run, look.mode) {
+		text += "\n" + s.scanAfter(look)
 	}
-	if look.kind == captureLook {
-		return s.captureResult(outcome, look)
+	result := textResult(text)
+	if !s.capturesAfter(run, look.mode) {
+		return result
 	}
-	return s.scanResult(outcome, look)
+	return s.withCapture(result, look.serial)
 }
 
-func (s *Server) scanResult(outcome string, look batchLook) *mcp.CallToolResult {
+func (s *Server) scansAfter(run batchRun, mode string) bool {
+	if !s.features.Scan {
+		return false
+	}
+	return run.failed() || mode == lookScan
+}
+
+func (s *Server) capturesAfter(run batchRun, mode string) bool {
+	if mode == lookCapture {
+		return true
+	}
+	return run.failed() && !s.features.Scan
+}
+
+func (s *Server) scanAfter(look screenLook) string {
 	landmarks, err := s.api.scan(look.serial, look.images, look.locale)
 	if err != nil {
-		return textResult(fmt.Sprintf(noLookFormat, outcome, err))
+		return "screen not scanned: " + err.Error()
 	}
-	return textResult(outcome + "\n" + formatLandmarks(landmarks, look.locale))
+	return "screen now: " + formatLandmarks(landmarks, look.locale)
 }
 
-func (s *Server) captureResult(outcome string, look batchLook) *mcp.CallToolResult {
-	content, err := s.captureContent(look.serial)
+func (s *Server) withCapture(result *mcp.CallToolResult, serial string) *mcp.CallToolResult {
+	content, err := s.captureContent(serial)
 	if err != nil {
-		return textResult(fmt.Sprintf(noLookFormat, outcome, err))
+		note := &mcp.TextContent{Text: "screen not captured: " + err.Error()}
+		result.Content = append(result.Content, note)
+		return result
 	}
-	result := []mcp.Content{&mcp.TextContent{Text: outcome}}
-	return &mcp.CallToolResult{Content: append(result, content...)}
+	result.Content = append(result.Content, content...)
+	return result
+}
+
+func (s *Server) routeLook(in runRouteInput) screenLook {
+	if !s.features.Scan {
+		return screenLook{serial: in.Serial, mode: in.Look}
+	}
+	route, err := s.api.getRoute(in.Name)
+	if err != nil {
+		return screenLook{serial: in.Serial, mode: in.Look, locale: in.ArgsLocale}
+	}
+	chains := routeChains(route.Steps)
+	look := lookFor(in.Serial, in.Look, chains)
+	if look.locale == "" {
+		look.locale = in.ArgsLocale
+	}
+	return look
 }
