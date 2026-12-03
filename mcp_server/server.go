@@ -37,12 +37,14 @@ type Server struct {
 	api        *apiClient
 	mcp        *mcp.Server
 	recordings recordings
+	features   features
 }
 
 // New ...
 func New(baseURL string) *Server {
 	var server = &Server{
-		api: newAPIClient(baseURL),
+		api:      newAPIClient(baseURL),
+		features: featuresFromEnv(),
 	}
 	server.mcp = mcp.NewServer(
 		&mcp.Implementation{Name: serverName, Version: serverVersion},

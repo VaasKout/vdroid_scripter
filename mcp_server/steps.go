@@ -35,7 +35,7 @@ func (s *Server) handleQueueSteps(
 	if len(in.Steps) == 0 {
 		return nil, nil, fmt.Errorf("steps are required")
 	}
-	err := validLook(in.Look)
+	err := s.features.validLook(in.Look)
 	if err != nil {
 		return nil, nil, err
 	}

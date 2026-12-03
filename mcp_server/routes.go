@@ -151,7 +151,7 @@ func (s *Server) handleRunRoute(
 	if in.Name == "" {
 		return nil, nil, fmt.Errorf("name is required")
 	}
-	err := validLook(in.Look)
+	err := s.features.validLook(in.Look)
 	if err != nil {
 		return nil, nil, err
 	}
